@@ -1,27 +1,26 @@
 use laravel::db::seeder;
 use laravel::model::create;
 
+use crate::config::services::Admin;
 use crate::models::{Role, User};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    User::update_or_create(
-        User::email.eq("mrickyp1@gmail.com"),
-        create!(User {
-            name: "Admin",
-            password: "1234qweR",
-            role: Role::Admin,
-            email_verified_at: laravel::now(),
-            ..
-        }),
-    )
-    .await?;
+    let config = laravel::config();
+    let admin = config.section::<Admin>();
+
+    let Some((email, password)) = admin.seed_credentials() else {
+        return Err(laravel::Error::msg(
+            "set ADMIN_EMAIL and ADMIN_PASSWORD before running db:seed",
+        ));
+    };
 
     User::update_or_create(
-        User::email.eq("test@example.com"),
+        User::email.eq(email),
         create!(User {
-            name: "Test User",
-            password: "password",
+            name: "Admin",
+            password: password,
+            role: Role::Admin,
             email_verified_at: laravel::now(),
             ..
         }),

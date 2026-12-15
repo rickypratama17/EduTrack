@@ -3,11 +3,17 @@ export interface GalleryStudentLink {
     name: string;
 }
 
+export interface GalleryActivityLink {
+    id: number;
+    title: string;
+}
+
 export interface GalleryPhoto {
     id: number;
     originalName: string;
     sizeKilobytes: number;
     students: GalleryStudentLink[];
+    activities: GalleryActivityLink[];
 }
 
 export interface GalleryIndexProps {

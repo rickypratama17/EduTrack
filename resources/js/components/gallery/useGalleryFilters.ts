@@ -37,7 +37,11 @@ export function useGalleryFilters(photos: GalleryPhoto[]) {
             if (studentFilter && !photo.students.some((s) => String(s.id) === studentFilter)) return false;
 
             if (keyword) {
-                const haystack = [photo.originalName, ...photo.students.map((s) => s.name)]
+                const haystack = [
+                    photo.originalName,
+                    ...photo.students.map((s) => s.name),
+                    ...photo.activities.map((a) => a.title),
+                ]
                     .map(normalize)
                     .join(' ');
                 if (!haystack.includes(keyword)) return false;

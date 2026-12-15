@@ -17,27 +17,6 @@ fn page(title: &'static str, description: impl Into<String>) -> Page {
     )
 }
 
-pub async fn activities() -> Page {
-    page(
-        "Kegiatan",
-        "Daftar kegiatan dan kalender kelas akan tampil di halaman ini.",
-    )
-}
-
-pub async fn create_activity() -> Page {
-    page(
-        "Tambah kegiatan",
-        "Form untuk membuat kegiatan baru akan tampil di halaman ini.",
-    )
-}
-
-pub async fn grades() -> Page {
-    page(
-        "Penilaian",
-        "Halaman input dan rekap nilai kegiatan akan tampil di halaman ini.",
-    )
-}
-
 pub async fn settings() -> Page {
     page("Pengaturan", "Pengaturan akun dan sekolah akan tampil di halaman ini.")
 }

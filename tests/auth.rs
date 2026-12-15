@@ -22,11 +22,40 @@ async fn guests_can_register(app: Application) {
             ("password_confirmation", "secret-password"),
         ])
         .await
-        .assert_redirect_to("/dashboard")
+        .assert_redirect_to("/menunggu-persetujuan")
         .assert_authenticated();
 
-    app.assert_database_has("users", json!({ "email": "new@example.com", "role": "user" }))
-        .await;
+    app.assert_database_has(
+        "users",
+        json!({ "email": "new@example.com", "role": "user", "status": "pending" }),
+    )
+    .await;
+}
+
+#[laravel::test]
+async fn pending_teachers_cannot_access_the_dashboard(app: Application) -> laravel::Result<()> {
+    let teacher = create!(User {
+        name: "Pending Teacher",
+        email: "pending@example.com",
+        password: "secret-password",
+        role: Role::User,
+        status: app::models::UserStatus::Pending,
+    })
+    .await?;
+
+    app.get("/dashboard")
+        .acting_as(&teacher)
+        .await
+        .assert_redirect_to("/menunggu-persetujuan");
+
+    app.get("/menunggu-persetujuan")
+        .acting_as(&teacher)
+        .await
+        .assert_inertia()
+        .component("auth/PendingApproval")
+        .equals("accountStatus", "pending");
+
+    Ok(())
 }
 
 #[laravel::test]

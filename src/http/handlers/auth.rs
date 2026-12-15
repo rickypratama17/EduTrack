@@ -1,11 +1,11 @@
 use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 
 use crate::http::handlers::dashboard;
-use crate::models::User;
+use crate::models::{User, UserStatus};
 
 #[laravel::auth::page(login)]
 pub async fn show() -> Page {
@@ -33,6 +33,13 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<Login>) -> laravel::Resu
         .remember(form.remember)
         .await?;
 
+    if let Some(mut user) = auth.user().await? {
+        update!(user {
+            last_login_at: Some(laravel::now().timestamp())
+        })
+        .await?;
+    }
+
     Ok(Redirect::intended(dashboard::show, ()))
 }
 
@@ -53,12 +60,13 @@ pub async fn register(auth: Auth<User>, Valid(form): Valid<Register>) -> laravel
         name: &form.name,
         email: &form.email,
         password: &form.password,
+        status: UserStatus::Pending,
     })
     .await?;
 
     auth.login(&user).await?;
 
-    Ok(Redirect::to("/dashboard"))
+    Ok(Redirect::to(user.home()))
 }
 
 pub async fn logout(auth: Auth<User>) -> laravel::Result<Redirect> {

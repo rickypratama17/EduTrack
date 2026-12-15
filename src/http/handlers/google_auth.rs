@@ -3,8 +3,8 @@ use laravel::auth::social::{self, Provider};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, welcome};
-use crate::models::User;
+use crate::http::handlers::welcome;
+use crate::models::{User, UserStatus};
 
 pub async fn redirect() -> laravel::Result<Redirect> {
     social::redirect(Provider::GOOGLE)
@@ -17,13 +17,20 @@ pub async fn callback(auth: Auth<User>) -> laravel::Result<Redirect> {
         Err(error) => return Err(error.into()),
     };
 
-    let Some(user) = find_or_create_user(&profile).await? else {
-        return Ok(redirect!(welcome::show).with("status", "We couldn't confirm your email address."));
+    let Some(mut user) = find_or_create_user(&profile).await? else {
+        return Ok(redirect!(welcome::show)
+            .with("status", "We couldn't confirm your email address.")
+            .with("status_tone", "error"));
     };
+
+    update!(user {
+        last_login_at: Some(laravel::now().timestamp())
+    })
+    .await?;
 
     auth.login(&user).remember(true).await?;
 
-    Ok(redirect!(dashboard::show))
+    Ok(Redirect::to(user.home()))
 }
 
 async fn find_or_create_user(profile: &social::User) -> laravel::Result<Option<User>> {
@@ -56,6 +63,7 @@ async fn find_or_create_user(profile: &social::User) -> laravel::Result<Option<U
         email,
         email_verified_at: laravel::now(),
         google_id: &profile.id,
+        status: UserStatus::Pending,
     })
     .await?;
 

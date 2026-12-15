@@ -1,15 +1,23 @@
+export type UserRole = 'admin' | 'user';
+
+export type UserStatus = 'pending' | 'approved' | 'rejected';
+
 export interface AuthUser {
     id: number;
     name: string;
     email: string;
-    role: 'admin' | 'user';
+    role: UserRole;
+    status: UserStatus;
 }
+
+export type BannerTone = 'success' | 'error' | 'warning' | 'info';
 
 export interface SharedProps {
     auth: {
         user: AuthUser | null;
     };
     status?: string | null;
+    statusTone?: BannerTone | null;
     [key: string]: unknown;
 }
 

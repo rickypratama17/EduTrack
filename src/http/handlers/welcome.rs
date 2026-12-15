@@ -1,5 +1,11 @@
-use laravel::inertia::{self, Page, props};
+use laravel::auth::Auth;
+use laravel::prelude::*;
 
-pub async fn show() -> Page {
-    inertia::render("Welcome", props! { laravelVersion => laravel::VERSION })
+use crate::models::User;
+
+pub async fn show(auth: Auth<User>) -> laravel::Result<Redirect> {
+    Ok(match auth.user().await? {
+        Some(user) => Redirect::to(user.home()),
+        None => Redirect::to("/login"),
+    })
 }

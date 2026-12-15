@@ -22,6 +22,10 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            // nginx runs on the same host and terminates TLS, so the forwarded scheme and the
+            // client address arrive from the loopback address.
+            middleware.trust_proxies(["127.0.0.1", "::1"]);
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

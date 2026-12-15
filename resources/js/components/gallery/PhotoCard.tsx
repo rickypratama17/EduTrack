@@ -38,6 +38,19 @@ export function PhotoCard({ photo, onPreview }: PhotoCardProps) {
                 </div>
 
                 <StudentTagList students={photo.students} photoName={photo.originalName} size="sm" />
+
+                {photo.activities.length > 0 && (
+                    <ul className="flex flex-wrap gap-2" aria-label={`Kegiatan pada ${photo.originalName}`}>
+                        {photo.activities.map((activity) => (
+                            <li
+                                key={activity.id}
+                                className="inline-flex min-h-9 items-center rounded-full border border-[#D8D3BE] bg-[#F4EFDF] px-3 text-[14px] font-semibold text-[#6B5417]"
+                            >
+                                {activity.title}
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </div>
         </article>
     );

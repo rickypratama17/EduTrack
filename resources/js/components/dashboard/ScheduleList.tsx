@@ -27,6 +27,9 @@ export function ScheduleList({ entries }: { entries: ScheduleEntry[] }) {
             }
         >
             <div className="px-5 py-4">
+                {groups.length === 0 && (
+                    <p className="py-2 text-[15px] text-[#5D6B63]">Belum ada kegiatan yang dicatat.</p>
+                )}
                 {groups.map((group) => (
                     <div key={group.day} className="mt-5 first:mt-0">
                         <p className="text-[13px] font-semibold text-[#6B7A72]">{group.day}</p>

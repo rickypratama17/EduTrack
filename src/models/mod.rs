@@ -1,9 +1,25 @@
 mod academic_year;
+mod activity;
+mod admin_action;
+mod assessment;
+mod indicator;
+mod indicator_aspect;
+mod indicator_template;
+mod payment;
 mod photo;
 mod student;
+mod teaching_assignment;
 mod user;
 
 pub use academic_year::{AcademicYear, AcademicYearFactory};
+pub use activity::{Activity, ActivityFactory};
+pub use admin_action::AdminAction;
+pub use assessment::{Assessment, Grade, Semester};
+pub use indicator::Indicator;
+pub use indicator_aspect::IndicatorAspect;
+pub use indicator_template::IndicatorTemplate;
+pub use payment::{Payment, PaymentEvent, PaymentStatus};
 pub use photo::{Photo, PhotoFactory};
 pub use student::{Student, StudentFactory};
-pub use user::{Role, User, UserFactory};
+pub use teaching_assignment::{TeachingAssignment, TeachingRole};
+pub use user::{Role, User, UserFactory, UserStatus};

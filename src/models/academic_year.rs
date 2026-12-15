@@ -1,7 +1,7 @@
-use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::Student;
+use crate::models::{Student, TeachingAssignment, User};
 
 #[model]
 pub struct AcademicYear {
@@ -12,6 +12,8 @@ pub struct AcademicYear {
 
     #[has_many]
     pub students: HasMany<Student>,
+    #[belongs_to_many]
+    pub teachers: BelongsToMany<User, TeachingAssignment>,
 }
 
 #[factory(AcademicYear)]

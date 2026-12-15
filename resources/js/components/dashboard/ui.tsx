@@ -1,7 +1,7 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-import type { ScheduleStatus } from '../../types/dashboard';
+import type { BannerTone, ScheduleStatus, SharedProps } from '../../types/dashboard';
 import { AlertTriangleIcon, CheckCircleIcon, ClockIcon } from '../icons';
 
 interface SectionCardProps {
@@ -52,13 +52,55 @@ export function ActionLink({ href, children, variant = 'secondary', className = 
     );
 }
 
-export function StatusBanner({ children }: { children: ReactNode }) {
+const bannerStyles: Record<BannerTone, { className: string; role: 'alert' | 'status'; Icon: typeof CheckCircleIcon }> =
+    {
+        success: {
+            className: 'border-[#B7D7C5] bg-[#EAF4EE] text-[#14603F]',
+            role: 'status',
+            Icon: CheckCircleIcon,
+        },
+        error: {
+            className: 'border-[#F2C6C2] bg-[#FDF3F2] text-[#B42318]',
+            role: 'alert',
+            Icon: AlertTriangleIcon,
+        },
+        warning: {
+            className: 'border-[#F1D9A6] bg-[#FDF6E7] text-[#8A5A00]',
+            role: 'status',
+            Icon: AlertTriangleIcon,
+        },
+        info: {
+            className: 'border-[#D8DDD6] bg-[#FBF9F4] text-[#25332C]',
+            role: 'status',
+            Icon: ClockIcon,
+        },
+    };
+
+function inferBannerTone(children: ReactNode): BannerTone {
+    if (typeof children !== 'string') {
+        return 'success';
+    }
+    const text = children.toLowerCase();
+    if (/\b(gagal|ditolak|dibatalkan|kesalahan|error|tidak bisa|couldn't)\b/.test(text)) {
+        return 'error';
+    }
+    if (/\b(menunggu|kedaluwarsa|belum ada|peringatan)\b/.test(text)) {
+        return 'warning';
+    }
+    return 'success';
+}
+
+export function StatusBanner({ children, tone }: { children: ReactNode; tone?: BannerTone }) {
+    const sharedTone = usePage<SharedProps>().props.statusTone ?? undefined;
+    const resolvedTone = tone ?? sharedTone ?? inferBannerTone(children);
+    const { className, role, Icon } = bannerStyles[resolvedTone];
+
     return (
         <div
-            role="status"
-            className="flex items-start gap-3 rounded-xl border border-[#B7D7C5] bg-[#EAF4EE] px-4 py-3 text-[15px] leading-relaxed font-medium text-[#14603F]"
+            role={role}
+            className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-[15px] leading-relaxed font-medium ${className}`}
         >
-            <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0" />
+            <Icon className="mt-0.5 h-5 w-5 shrink-0" />
             <span>{children}</span>
         </div>
     );

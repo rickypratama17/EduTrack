@@ -1,10 +1,14 @@
+use std::collections::HashMap;
+
+use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 
-use crate::models::{AcademicYear, Student};
+use crate::models::{AcademicYear, Student, User};
+use crate::support::access::owner_scope;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,35 +31,31 @@ struct StudentSummary {
     name: String,
 }
 
-pub async fn index() -> laravel::Result<Page> {
-    let years = AcademicYear::query()
-        .with(AcademicYear::students)
-        .order_by(AcademicYear::name.desc())
-        .get()
-        .await?;
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    let mut query = Student::query().with(Student::academic_year);
+    if let Some(owner) = owner_scope(&user) {
+        query = query.filter(Student::user_id.eq(owner));
+    }
 
-    let total_students = years.iter().map(|year| year.students.len()).sum();
+    let students = query.order_by(Student::name).get().await?;
 
-    let years = years
-        .into_iter()
-        .map(|year| {
-            let mut students = year
-                .students
-                .iter()
-                .map(|student| StudentSummary {
-                    id: student.id,
-                    name: student.name.clone(),
-                })
-                .collect::<Vec<_>>();
-            students.sort_by(|left, right| left.name.cmp(&right.name));
+    let mut groups: HashMap<i64, YearGroup> = HashMap::new();
+    for student in students {
+        let year = groups.entry(student.academic_year_id).or_insert_with(|| YearGroup {
+            id: student.academic_year_id,
+            name: student.academic_year.name.clone(),
+            students: Vec::new(),
+        });
 
-            YearGroup {
-                id: year.id,
-                name: year.name,
-                students,
-            }
-        })
-        .collect();
+        year.students.push(StudentSummary {
+            id: student.id,
+            name: student.name,
+        });
+    }
+
+    let total_students: usize = groups.values().map(|year| year.students.len()).sum();
+    let mut years = groups.into_values().collect::<Vec<_>>();
+    years.sort_by(|left, right| right.name.cmp(&left.name));
 
     Ok(inertia::render("students/Index", IndexProps { years, total_students }))
 }
@@ -96,11 +96,13 @@ struct PhotoLink {
     original_name: String,
 }
 
-pub async fn show(student: Student) -> laravel::Result<Page> {
-    let student = Student::query()
-        .with((Student::academic_year, Student::photos))
-        .find_or_fail(student.id)
-        .await?;
+pub async fn show(user: Authenticated<User>, student: Student) -> laravel::Result<Page> {
+    let mut query = Student::query().with((Student::academic_year, Student::photos));
+    if let Some(owner) = owner_scope(&user) {
+        query = query.filter(Student::user_id.eq(owner));
+    }
+
+    let student = query.find_or_fail(student.id).await?;
 
     let academic_year = student.academic_year.name.clone();
     let mut photos = student
@@ -146,7 +148,7 @@ pub struct StoreStudents {
     names: Vec<String>,
 }
 
-pub async fn store(Valid(form): Valid<StoreStudents>) -> laravel::Result<Redirect> {
+pub async fn store(user: Authenticated<User>, Valid(form): Valid<StoreStudents>) -> laravel::Result<Redirect> {
     let year_name = form.year.trim();
     let names = form
         .names
@@ -168,8 +170,13 @@ pub async fn store(Valid(form): Valid<StoreStudents>) -> laravel::Result<Redirec
     .await?;
 
     let count = names.len();
+    let owner = owner_scope(&user);
     year.students()
-        .create_many(names.into_iter().map(|name| Student::create().name(name)))
+        .create_many(
+            names
+                .into_iter()
+                .map(|name| Student::create().name(name).user_id(owner)),
+        )
         .await?;
 
     Ok(Redirect::to("/siswa").with(

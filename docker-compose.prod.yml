@@ -1,0 +1,14 @@
+services:
+    edutrack:
+        build: .
+        image: edutrack:latest
+        container_name: edutrack_app
+        restart: unless-stopped
+        # MySQL listens on 127.0.0.1:3306 on the host, so the app shares the host network.
+        # SERVER_PORT keeps it off 8000, which caridata_app already publishes.
+        network_mode: host
+        env_file:
+            - .env
+        environment:
+            SERVER_HOST: 0.0.0.0
+            SERVER_PORT: ${APP_PORT:-8001}

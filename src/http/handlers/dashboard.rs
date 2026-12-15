@@ -1,37 +1,337 @@
-use laravel::inertia::{self, Page};
+use std::collections::{BTreeSet, HashMap};
+
+use laravel::auth::Authenticated;
+use laravel::http::{IntoResponse, Redirect, Response};
+use laravel::inertia;
 use serde::Serialize;
 
-use crate::models::Student;
+use crate::models::{Activity, Assessment, Grade, Indicator, IndicatorAspect, Photo, Student, User};
+use crate::support::access::owner_scope;
+
+const STANDARD_SCORE: u32 = 75;
 
 #[laravel::auth::page(home)]
-pub async fn show() -> laravel::Result<Page> {
-    let mut dashboard = demo_dashboard();
-    dashboard.students = Student::query()
-        .with(Student::academic_year)
-        .order_by(Student::name)
-        .get()
-        .await?
+pub async fn show(user: Authenticated<User>) -> laravel::Result<Response> {
+    if user.is_admin() {
+        return Ok(Redirect::to(user.home()).into_response());
+    }
+
+    let owner = owner_scope(&user);
+
+    let mut student_query = Student::query().with((Student::academic_year, Student::photos));
+    let mut photo_query = Photo::query();
+    let mut activity_query = Activity::query();
+
+    if let Some(owner_id) = owner {
+        student_query = student_query.filter(Student::user_id.eq(owner_id));
+        photo_query = photo_query.filter(Photo::user_id.eq(owner_id));
+        activity_query = activity_query.filter(Activity::user_id.eq(owner_id));
+    }
+
+    let students_raw = student_query.order_by(Student::name).get().await?;
+    let photos = photo_query.order_by(Photo::id.desc()).get().await?;
+    let activities_raw = activity_query.order_by(Activity::activity_date.desc()).get().await?;
+
+    let student_ids = students_raw.iter().map(|s| s.id).collect::<Vec<_>>();
+    let assessments = if student_ids.is_empty() {
+        Vec::new()
+    } else {
+        Assessment::query()
+            .filter(Assessment::student_id.is_in(&student_ids))
+            .get()
+            .await?
+    };
+
+    let indicator_ids = assessments.iter().map(|a| a.indicator_id).collect::<Vec<_>>();
+    let indicators = if indicator_ids.is_empty() {
+        Vec::new()
+    } else {
+        Indicator::query()
+            .filter(Indicator::id.is_in(&indicator_ids))
+            .get()
+            .await?
+    };
+    let aspect_ids = indicators.iter().map(|i| i.aspect_id).collect::<Vec<_>>();
+    let aspects = if aspect_ids.is_empty() {
+        Vec::new()
+    } else {
+        IndicatorAspect::query()
+            .filter(IndicatorAspect::id.is_in(&aspect_ids))
+            .get()
+            .await?
+    };
+
+    let aspect_names: HashMap<i64, String> = aspects.into_iter().map(|a| (a.id, a.name)).collect();
+    let indicator_aspect: HashMap<i64, (i64, String)> = indicators
         .into_iter()
+        .filter_map(|ind| {
+            aspect_names
+                .get(&ind.aspect_id)
+                .map(|name| (ind.id, (ind.aspect_id, name.clone())))
+        })
+        .collect();
+
+    let mut student_scores: HashMap<i64, Vec<u32>> = HashMap::new();
+    let mut aspect_scores: HashMap<String, Vec<u32>> = HashMap::new();
+    let mut student_aspect_scores: HashMap<(i64, String), Vec<u32>> = HashMap::new();
+
+    for assessment in &assessments {
+        let score = grade_score(assessment.value);
+        student_scores.entry(assessment.student_id).or_default().push(score);
+
+        if let Some((_, aspect_name)) = indicator_aspect.get(&assessment.indicator_id) {
+            aspect_scores.entry(aspect_name.clone()).or_default().push(score);
+            student_aspect_scores
+                .entry((assessment.student_id, aspect_name.clone()))
+                .or_default()
+                .push(score);
+        }
+    }
+
+    let student_names: HashMap<i64, String> = students_raw.iter().map(|s| (s.id, s.name.clone())).collect();
+
+    let year_names: BTreeSet<String> = students_raw.iter().map(|s| s.academic_year.name.clone()).collect();
+    let class_name = match year_names.len() {
+        0 => "Belum ada kelas".to_owned(),
+        1 => year_names.into_iter().next().unwrap_or_default(),
+        _ => "Semua Tahun Ajaran".to_owned(),
+    };
+
+    let students: Vec<StudentSummary> = students_raw
+        .iter()
         .map(|student| {
-            let class_name = student.academic_year.name.clone();
+            let avg = student_scores
+                .get(&student.id)
+                .filter(|scores| !scores.is_empty())
+                .map(|scores| scores.iter().sum::<u32>() / scores.len() as u32);
 
             StudentSummary {
                 id: student.id,
-                name: student.name,
-                class_name,
-                has_photo: false,
-                average: None,
+                name: student.name.clone(),
+                class_name: student.academic_year.name.clone(),
+                has_photo: !student.photos.is_empty(),
+                average: avg,
             }
         })
         .collect();
 
-    Ok(inertia::render("dashboard/Index", dashboard))
+    let student_count = students.len() as u32;
+    let photo_count = photos.len() as u32;
+    let activity_count = activities_raw.len() as u32;
+    let unassessed_count = students.iter().filter(|s| s.average.is_none()).count() as u32;
+    let without_photo_count = students.iter().filter(|s| !s.has_photo).count() as u32;
+
+    let stats = vec![
+        Stat {
+            label: "Total siswa",
+            value: student_count,
+            hint: if student_count == 0 {
+                "Belum ada siswa".to_owned()
+            } else {
+                format!("Terdaftar di {class_name}")
+            },
+            tone: StatTone::Default,
+        },
+        Stat {
+            label: "Foto kegiatan",
+            value: photo_count,
+            hint: "Tersimpan di galeri".to_owned(),
+            tone: StatTone::Default,
+        },
+        Stat {
+            label: "Catatan kegiatan",
+            value: activity_count,
+            hint: "Kegiatan tercatat".to_owned(),
+            tone: StatTone::Default,
+        },
+        Stat {
+            label: "Belum dinilai",
+            value: unassessed_count,
+            hint: if unassessed_count == 0 {
+                "Semua siswa sudah dinilai".to_owned()
+            } else {
+                "Perlu input penilaian".to_owned()
+            },
+            tone: if unassessed_count > 0 {
+                StatTone::Attention
+            } else {
+                StatTone::Default
+            },
+        },
+    ];
+
+    let mut todos = Vec::new();
+    if student_count == 0 {
+        todos.push(Todo {
+            id: "add-student".to_owned(),
+            title: "Tambahkan data siswa pertama".to_owned(),
+            detail: "Mulai dengan mendaftarkan siswa ke tahun ajaran aktif.".to_owned(),
+            href: "/siswa/create".to_owned(),
+            tone: TodoTone::Info,
+        });
+    } else {
+        if unassessed_count > 0 {
+            todos.push(Todo {
+                id: "unassessed-students".to_owned(),
+                title: format!("{unassessed_count} siswa belum memiliki penilaian"),
+                detail: "Lengkapi capaian indikator perkembangan siswa di halaman penilaian.".to_owned(),
+                href: "/penilaian".to_owned(),
+                tone: TodoTone::Warning,
+            });
+        }
+        if without_photo_count > 0 {
+            todos.push(Todo {
+                id: "missing-photos".to_owned(),
+                title: format!("{without_photo_count} siswa belum memiliki foto"),
+                detail: "Unggah foto kegiatan lalu tandai siswa terkait.".to_owned(),
+                href: "/galeri/upload".to_owned(),
+                tone: TodoTone::Info,
+            });
+        }
+    }
+
+    let schedule: Vec<ScheduleEntry> = activities_raw
+        .iter()
+        .take(5)
+        .map(|activity| ScheduleEntry {
+            id: format!("activity-{}", activity.id),
+            day: activity.activity_date.to_string(),
+            date: activity.activity_date.to_string(),
+            time: "Kegiatan".to_owned(),
+            subject: activity.title.clone(),
+            class_name: activity
+                .category
+                .clone()
+                .unwrap_or_else(|| "Kegiatan belajar".to_owned()),
+            status: ScheduleStatus::Upcoming,
+            href: "/kegiatan".to_owned(),
+        })
+        .collect();
+
+    let mut feed: Vec<(i64, ActivityEntry)> = Vec::new();
+    for activity in activities_raw.iter().take(4) {
+        feed.push((
+            activity.created_at.as_second(),
+            ActivityEntry {
+                id: format!("act-{}", activity.id),
+                text: format!("Kegiatan \"{}\" dicatat", activity.title),
+                time: activity.activity_date.to_string(),
+                kind: ActivityKind::Activity,
+            },
+        ));
+    }
+    for photo in photos.iter().take(4) {
+        feed.push((
+            photo.created_at.as_second(),
+            ActivityEntry {
+                id: format!("photo-{}", photo.id),
+                text: format!("Foto \"{}\" diunggah ke galeri", photo.original_name),
+                time: photo.created_at.to_string(),
+                kind: ActivityKind::Photo,
+            },
+        ));
+    }
+    for student in students_raw.iter().take(4) {
+        feed.push((
+            student.created_at.as_second(),
+            ActivityEntry {
+                id: format!("student-{}", student.id),
+                text: format!("Siswa {} terdaftar", student.name),
+                time: student.created_at.to_string(),
+                kind: ActivityKind::Student,
+            },
+        ));
+    }
+    feed.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    let activities = feed.into_iter().take(6).map(|(_, entry)| entry).collect();
+
+    let mut subjects: Vec<SubjectAverage> = aspect_scores
+        .into_iter()
+        .map(|(subject, scores)| SubjectAverage {
+            subject,
+            average: scores.iter().sum::<u32>() / scores.len() as u32,
+        })
+        .collect();
+    subjects.sort_by(|a, b| a.subject.cmp(&b.subject));
+
+    let mut below_standard: Vec<BelowStandardStudent> = student_aspect_scores
+        .into_iter()
+        .filter_map(|((student_id, subject), scores)| {
+            let avg = scores.iter().sum::<u32>() / scores.len() as u32;
+            (avg < STANDARD_SCORE).then(|| BelowStandardStudent {
+                id: student_id as u64,
+                name: student_names.get(&student_id).cloned().unwrap_or_default(),
+                subject,
+                score: avg,
+            })
+        })
+        .collect();
+    below_standard.sort_by_key(|entry| entry.score);
+    below_standard.truncate(6);
+
+    let quick_actions = vec![
+        QuickAction {
+            label: "Tambah siswa",
+            description: "Daftarkan siswa baru ke tahun ajaran",
+            href: "/siswa/create",
+            icon: QuickActionIcon::Student,
+            primary: true,
+        },
+        QuickAction {
+            label: "Unggah foto",
+            description: "Simpan foto kegiatan ke galeri",
+            href: "/galeri/upload",
+            icon: QuickActionIcon::Photo,
+            primary: false,
+        },
+        QuickAction {
+            label: "Catat kegiatan",
+            description: "Buat catatan kegiatan belajar",
+            href: "/kegiatan/create",
+            icon: QuickActionIcon::Activity,
+            primary: false,
+        },
+        QuickAction {
+            label: "Input penilaian",
+            description: "Isi capaian indikator siswa",
+            href: "/penilaian",
+            icon: QuickActionIcon::Grade,
+            primary: false,
+        },
+    ];
+
+    Ok(inertia::render(
+        "dashboard/Index",
+        DashboardProps {
+            class_name,
+            student_count,
+            stats,
+            quick_actions,
+            todos,
+            schedule,
+            activities,
+            students,
+            subjects,
+            below_standard,
+            standard: STANDARD_SCORE,
+        },
+    )
+    .into_response())
+}
+
+fn grade_score(grade: Grade) -> u32 {
+    match grade {
+        Grade::Bb => 25,
+        Grade::Mb => 50,
+        Grade::Bsh => 75,
+        Grade::Bsb => 100,
+    }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DashboardProps {
-    class_name: &'static str,
+    class_name: String,
     student_count: u32,
     stats: Vec<Stat>,
     quick_actions: Vec<QuickAction>,
@@ -49,7 +349,7 @@ struct DashboardProps {
 struct Stat {
     label: &'static str,
     value: u32,
-    hint: &'static str,
+    hint: String,
     tone: StatTone,
 }
 
@@ -82,10 +382,10 @@ enum QuickActionIcon {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Todo {
-    id: &'static str,
-    title: &'static str,
-    detail: &'static str,
-    href: &'static str,
+    id: String,
+    title: String,
+    detail: String,
+    href: String,
     tone: TodoTone,
 }
 
@@ -99,18 +399,19 @@ enum TodoTone {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ScheduleEntry {
-    id: &'static str,
-    day: &'static str,
-    date: &'static str,
-    time: &'static str,
-    subject: &'static str,
-    class_name: &'static str,
+    id: String,
+    day: String,
+    date: String,
+    time: String,
+    subject: String,
+    class_name: String,
     status: ScheduleStatus,
-    href: &'static str,
+    href: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
 enum ScheduleStatus {
     NeedsGrading,
     Graded,
@@ -120,14 +421,15 @@ enum ScheduleStatus {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ActivityEntry {
-    id: &'static str,
-    text: &'static str,
-    time: &'static str,
+    id: String,
+    text: String,
+    time: String,
     kind: ActivityKind,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
 enum ActivityKind {
     Grade,
     Photo,
@@ -148,7 +450,7 @@ struct StudentSummary {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SubjectAverage {
-    subject: &'static str,
+    subject: String,
     average: u32,
 }
 
@@ -156,238 +458,7 @@ struct SubjectAverage {
 #[serde(rename_all = "camelCase")]
 struct BelowStandardStudent {
     id: u64,
-    name: &'static str,
-    subject: &'static str,
+    name: String,
+    subject: String,
     score: u32,
-}
-
-// Demo data until the student, activity and grade models exist.
-fn demo_dashboard() -> DashboardProps {
-    DashboardProps {
-        class_name: "Kelas 5A",
-        student_count: 28,
-        stats: vec![
-            Stat {
-                label: "Total siswa",
-                value: 28,
-                hint: "Terdaftar di Kelas 5A",
-                tone: StatTone::Default,
-            },
-            Stat {
-                label: "Kegiatan minggu ini",
-                value: 6,
-                hint: "2 kegiatan hari ini",
-                tone: StatTone::Default,
-            },
-            Stat {
-                label: "Nilai belum diinput",
-                value: 12,
-                hint: "Dari 3 kegiatan",
-                tone: StatTone::Attention,
-            },
-            Stat {
-                label: "Siswa tanpa foto",
-                value: 5,
-                hint: "Perlu dilengkapi",
-                tone: StatTone::Attention,
-            },
-        ],
-        quick_actions: vec![
-            QuickAction {
-                label: "Tambah siswa",
-                description: "Daftarkan siswa baru",
-                href: "/siswa/create",
-                icon: QuickActionIcon::Student,
-                primary: false,
-            },
-            QuickAction {
-                label: "Unggah foto",
-                description: "Lengkapi foto siswa",
-                href: "/galeri/upload",
-                icon: QuickActionIcon::Photo,
-                primary: false,
-            },
-            QuickAction {
-                label: "Tambah kegiatan",
-                description: "Buat jadwal kegiatan",
-                href: "/kegiatan/create",
-                icon: QuickActionIcon::Activity,
-                primary: false,
-            },
-            QuickAction {
-                label: "Input nilai",
-                description: "Nilai kegiatan terbaru",
-                href: "/penilaian",
-                icon: QuickActionIcon::Grade,
-                primary: true,
-            },
-        ],
-        todos: vec![
-            Todo {
-                id: "pramuka",
-                title: "5 siswa belum dinilai",
-                detail: "Kegiatan Pramuka · kemarin",
-                href: "/penilaian?kegiatan=pramuka",
-                tone: TodoTone::Warning,
-            },
-            Todo {
-                id: "foto",
-                title: "3 siswa belum punya foto",
-                detail: "Lengkapi foto untuk profil siswa",
-                href: "/siswa?filter=tanpa-foto",
-                tone: TodoTone::Info,
-            },
-            Todo {
-                id: "seni-rupa",
-                title: "Kegiatan Seni Rupa belum dinilai",
-                detail: "Kegiatan kemarin · 28 siswa",
-                href: "/penilaian?kegiatan=seni-rupa",
-                tone: TodoTone::Warning,
-            },
-        ],
-        schedule: vec![
-            ScheduleEntry {
-                id: "matematika",
-                day: "Hari ini",
-                date: "9 Des",
-                time: "07.30",
-                subject: "Matematika",
-                class_name: "Kelas 5A",
-                status: ScheduleStatus::NeedsGrading,
-                href: "/penilaian?kegiatan=matematika",
-            },
-            ScheduleEntry {
-                id: "bahasa-indonesia",
-                day: "Hari ini",
-                date: "9 Des",
-                time: "09.00",
-                subject: "Bahasa Indonesia",
-                class_name: "Kelas 5A",
-                status: ScheduleStatus::Graded,
-                href: "/penilaian?kegiatan=bahasa-indonesia",
-            },
-            ScheduleEntry {
-                id: "ipa",
-                day: "Besok",
-                date: "10 Des",
-                time: "08.00",
-                subject: "IPA",
-                class_name: "Kelas 5A",
-                status: ScheduleStatus::Upcoming,
-                href: "/penilaian?kegiatan=ipa",
-            },
-            ScheduleEntry {
-                id: "pramuka",
-                day: "Besok",
-                date: "10 Des",
-                time: "10.00",
-                subject: "Pramuka",
-                class_name: "Kelas 5A",
-                status: ScheduleStatus::Upcoming,
-                href: "/penilaian?kegiatan=pramuka",
-            },
-            ScheduleEntry {
-                id: "seni-rupa",
-                day: "Lusa",
-                date: "11 Des",
-                time: "07.30",
-                subject: "Seni Rupa",
-                class_name: "Kelas 5A",
-                status: ScheduleStatus::Upcoming,
-                href: "/penilaian?kegiatan=seni-rupa",
-            },
-        ],
-        activities: vec![
-            ActivityEntry {
-                id: "nilai-budi",
-                text: "Nilai Matematika Budi disimpan",
-                time: "10 menit lalu",
-                kind: ActivityKind::Grade,
-            },
-            ActivityEntry {
-                id: "foto-ani",
-                text: "Foto Ani ditambahkan",
-                time: "25 menit lalu",
-                kind: ActivityKind::Photo,
-            },
-            ActivityEntry {
-                id: "kegiatan-pramuka",
-                text: "Kegiatan Pramuka ditambahkan",
-                time: "1 jam lalu",
-                kind: ActivityKind::Activity,
-            },
-            ActivityEntry {
-                id: "nilai-bahasa",
-                text: "Nilai Bahasa Indonesia 24 siswa disimpan",
-                time: "2 jam lalu",
-                kind: ActivityKind::Grade,
-            },
-            ActivityEntry {
-                id: "data-rina",
-                text: "Data siswa Rina diperbarui",
-                time: "3 jam lalu",
-                kind: ActivityKind::Student,
-            },
-            ActivityEntry {
-                id: "foto-empat-siswa",
-                text: "Foto 4 siswa diunggah",
-                time: "Kemarin",
-                kind: ActivityKind::Photo,
-            },
-        ],
-        students: Vec::new(),
-        subjects: vec![
-            SubjectAverage {
-                subject: "Matematika",
-                average: 78,
-            },
-            SubjectAverage {
-                subject: "Bahasa Indonesia",
-                average: 84,
-            },
-            SubjectAverage {
-                subject: "IPA",
-                average: 76,
-            },
-            SubjectAverage {
-                subject: "IPS",
-                average: 82,
-            },
-            SubjectAverage {
-                subject: "Seni Rupa",
-                average: 87,
-            },
-            SubjectAverage {
-                subject: "PJOK",
-                average: 85,
-            },
-        ],
-        below_standard: vec![
-            BelowStandardStudent {
-                id: 1,
-                name: "Budi Santoso",
-                subject: "Matematika",
-                score: 68,
-            },
-            BelowStandardStudent {
-                id: 3,
-                name: "Rina Wulandari",
-                subject: "IPA",
-                score: 71,
-            },
-            BelowStandardStudent {
-                id: 12,
-                name: "Rudi Hartono",
-                subject: "Matematika",
-                score: 69,
-            },
-            BelowStandardStudent {
-                id: 6,
-                name: "Fajar Nugroho",
-                subject: "Bahasa Indonesia",
-                score: 73,
-            },
-        ],
-        standard: 75,
-    }
 }

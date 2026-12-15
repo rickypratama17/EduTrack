@@ -23,7 +23,8 @@ async fn authenticated_users_see_the_dashboard(app: Application) -> laravel::Res
         .assert_inertia()
         .component("dashboard/Index")
         .has("stats")
-        .equals("className", "Kelas 5A")
+        .equals("className", "Belum ada kelas")
+        .equals("studentCount", 0)
         .equals("auth.user.name", "Sari");
 
     Ok(())
@@ -44,7 +45,7 @@ async fn dashboard_section_pages_are_reachable(app: Application) -> laravel::Res
         .await
         .assert_ok()
         .assert_inertia()
-        .component("dashboard/Placeholder");
+        .component("assessments/Index");
 
     app.get("/siswa")
         .acting_as(&user)

@@ -1,3 +1,4 @@
+use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::http::UploadedFile;
 use laravel::inertia::{self, Page};
@@ -7,7 +8,8 @@ use laravel::storage;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 
-use crate::models::{Photo, Student};
+use crate::models::{Photo, Student, User};
+use crate::support::access::owner_scope;
 use crate::support::photos::compress_photo;
 
 #[derive(Serialize)]
@@ -24,6 +26,7 @@ struct PhotoCard {
     original_name: String,
     size_kilobytes: i64,
     students: Vec<StudentLink>,
+    activities: Vec<ActivityLink>,
 }
 
 #[derive(Serialize)]
@@ -32,12 +35,19 @@ struct StudentLink {
     name: String,
 }
 
-pub async fn index() -> laravel::Result<Page> {
-    let photos = Photo::query()
-        .with(Photo::students)
-        .order_by(Photo::id.desc())
-        .get()
-        .await?;
+#[derive(Serialize)]
+struct ActivityLink {
+    id: i64,
+    title: String,
+}
+
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    let mut query = Photo::query().with((Photo::students, Photo::activities));
+    if let Some(owner) = owner_scope(&user) {
+        query = query.filter(Photo::user_id.eq(owner));
+    }
+
+    let photos = query.order_by(Photo::id.desc()).get().await?;
 
     let total_photos = photos.len();
     let photos = photos
@@ -53,11 +63,22 @@ pub async fn index() -> laravel::Result<Page> {
                 .collect::<Vec<_>>();
             students.sort_by(|left, right| left.name.cmp(&right.name));
 
+            let mut activities = photo
+                .activities
+                .iter()
+                .map(|activity| ActivityLink {
+                    id: activity.id,
+                    title: activity.title.clone(),
+                })
+                .collect::<Vec<_>>();
+            activities.sort_by(|left, right| left.title.cmp(&right.title));
+
             PhotoCard {
                 id: photo.id,
                 original_name: photo.original_name,
                 size_kilobytes: (photo.size + 1023) / 1024,
                 students,
+                activities,
             }
         })
         .collect();
@@ -85,9 +106,13 @@ struct StudentOption {
     academic_year: String,
 }
 
-pub async fn create(Query(filters): Query<UploadFilters>) -> laravel::Result<Page> {
-    let students = Student::query()
-        .with(Student::academic_year)
+pub async fn create(user: Authenticated<User>, Query(filters): Query<UploadFilters>) -> laravel::Result<Page> {
+    let mut query = Student::query().with(Student::academic_year);
+    if let Some(owner) = owner_scope(&user) {
+        query = query.filter(Student::user_id.eq(owner));
+    }
+
+    let students = query
         .order_by(Student::name)
         .get()
         .await?
@@ -134,11 +159,26 @@ pub struct StorePhotos {
     students: Vec<i64>,
 }
 
-pub async fn store(Valid(form): Valid<StorePhotos>) -> laravel::Result<Redirect> {
+pub async fn store(user: Authenticated<User>, Valid(form): Valid<StorePhotos>) -> laravel::Result<Redirect> {
     if form.students.is_empty() {
         let mut errors = InvalidInput::new();
         errors.add("students", "Pilih minimal satu siswa.");
         return Err(errors.into());
+    }
+
+    let owner = owner_scope(&user);
+    if let Some(owner_id) = owner {
+        let owned = Student::query()
+            .filter(Student::id.is_in(&form.students))
+            .filter(Student::user_id.eq(owner_id))
+            .count()
+            .await?;
+
+        if owned as usize != form.students.len() {
+            let mut errors = InvalidInput::new();
+            errors.add("students", "Siswa yang dipilih tidak ditemukan.");
+            return Err(errors.into());
+        }
     }
 
     let disk = storage::disk("r2")?;
@@ -166,6 +206,7 @@ pub async fn store(Valid(form): Valid<StorePhotos>) -> laravel::Result<Redirect>
     let stored = db::transaction(async |_| {
         for ((original_name, jpeg), path) in uploads.iter().zip(&paths) {
             let photo = create!(Photo {
+                user_id: owner,
                 path: path.clone(),
                 original_name: original_name.clone(),
                 size: jpeg.len() as i64,
@@ -194,7 +235,14 @@ pub async fn store(Valid(form): Valid<StorePhotos>) -> laravel::Result<Redirect>
 
 const PHOTO_CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
 
-pub async fn file(photo: Photo) -> laravel::Result<laravel::http::Response> {
+pub async fn file(user: Authenticated<User>, photo: Photo) -> laravel::Result<laravel::http::Response> {
+    let mut query = Photo::query();
+    if let Some(owner) = owner_scope(&user) {
+        query = query.filter(Photo::user_id.eq(owner));
+    }
+
+    let photo = query.find_or_fail(photo.id).await?;
+
     Ok(storage::disk("r2")?
         .response(&photo.path)?
         .content_type("image/jpeg")

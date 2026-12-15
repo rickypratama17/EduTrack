@@ -28,7 +28,10 @@ export function GalleryFilterBar({ filters, totalCount }: GalleryFilterBarProps)
     } = filters;
 
     return (
-        <section aria-label="Cari dan filter foto" className="space-y-4 rounded-xl border border-[#E3E6DF] bg-white p-4">
+        <section
+            aria-label="Cari dan filter foto"
+            className="space-y-4 rounded-xl border border-[#E3E6DF] bg-white p-4"
+        >
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,280px)]">
                 <div>
                     <label htmlFor={searchId} className="text-[15px] font-semibold text-[#17251F]">

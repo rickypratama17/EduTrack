@@ -1,7 +1,16 @@
+pub mod activities;
+pub mod admin_dashboard;
+pub mod admin_users;
+pub mod approval_pending;
+pub mod assessments;
 pub mod auth;
 pub mod dashboard;
+pub mod doku_webhook;
 pub mod gallery;
 pub mod google_auth;
+pub mod indicator_templates;
+pub mod payments;
 pub mod placeholder;
 pub mod students;
+pub mod user_statuses;
 pub mod welcome;
