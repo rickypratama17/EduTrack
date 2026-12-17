@@ -32,3 +32,15 @@ export function formatLongDate(date: Date): string {
         year: 'numeric',
     }).format(date);
 }
+
+export function formatShortDate(value: string): string {
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+        ? value
+        : new Intl.DateTimeFormat('id-ID', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+          }).format(date);
+}

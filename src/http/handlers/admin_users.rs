@@ -21,6 +21,8 @@ struct UserRow {
     status: UserStatus,
     via_google: bool,
     registered_at: Timestamp,
+    activated_at: Option<Timestamp>,
+    expires_at: Option<Timestamp>,
 }
 
 pub async fn index() -> laravel::Result<Page> {
@@ -37,6 +39,8 @@ pub async fn index() -> laravel::Result<Page> {
             id: user.id,
             via_google: user.google_id.is_some(),
             registered_at: user.created_at,
+            activated_at: user.activated_at,
+            expires_at: user.expires_at,
             name: user.name,
             email: user.email,
             role: user.role,

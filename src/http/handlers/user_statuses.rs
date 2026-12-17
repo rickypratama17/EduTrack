@@ -1,9 +1,12 @@
 use laravel::auth::Authenticated;
+use laravel::config::Section;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::config::services::Doku;
 use crate::models::{AdminAction, User, UserStatus};
+use crate::support::doku;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +25,7 @@ pub struct UpdateStatus {
 pub async fn update(
     admin: Authenticated<User>,
     mut user: User,
+    doku_cfg: Section<Doku>,
     Valid(form): Valid<UpdateStatus>,
 ) -> laravel::Result<Redirect> {
     laravel::abort_if(user.is_admin(), 404)?;
@@ -42,11 +46,17 @@ pub async fn update(
 
     let activated_at =
         (status == UserStatus::Approved && user.activated_at.is_none()).then(|| laravel::now().timestamp());
+    let expires_at = if status == UserStatus::Approved {
+        doku::next_expiry(user.expires_at, doku_cfg.active_days())
+    } else {
+        user.expires_at
+    };
     let target_id = user.id;
 
     update!(user {
         status: status,
         activated_at: activated_at,
+        expires_at: expires_at,
     })
     .await?;
 

@@ -4,7 +4,7 @@ use laravel::auth::Authenticated;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
-use crate::models::{Role, User, UserStatus};
+use crate::models::User;
 
 pub use handle_inertia_requests::HandleInertiaRequests;
 
@@ -17,7 +17,7 @@ pub async fn example_middleware(request: Request, next: Next) -> Response {
 /// review every teacher's data; everyone else is sent to the page that fits their account.
 #[middleware]
 pub async fn ensure_approved_teacher(user: Authenticated<User>, request: Request, next: Next) -> Response {
-    if user.is_admin() || (user.role == Role::User && user.status == UserStatus::Approved) {
+    if user.is_admin() || user.has_active_access() {
         return next.run(request).await;
     }
 

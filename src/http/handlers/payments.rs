@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::config::services::Doku;
-use crate::models::{Payment, PaymentEvent, PaymentStatus, User, UserStatus};
+use crate::models::{Payment, PaymentEvent, PaymentStatus, User};
 use crate::support::doku;
 
 #[derive(Serialize)]
@@ -26,7 +26,7 @@ pub async fn store(
     doku_cfg: Section<Doku>,
     Query(query): Query<PayQuery>,
 ) -> laravel::Result<Response> {
-    if user.is_admin() || user.status == UserStatus::Approved {
+    if user.is_admin() || user.has_active_access() {
         return Ok(Redirect::to(user.home()).into_response());
     }
 
@@ -71,7 +71,7 @@ pub async fn store(
 }
 
 pub async fn check(user: Authenticated<User>, doku_cfg: Section<Doku>) -> laravel::Result<Redirect> {
-    if user.is_admin() || user.status == UserStatus::Approved {
+    if user.is_admin() || user.has_active_access() {
         return Ok(Redirect::to(user.home()));
     }
 
@@ -96,7 +96,8 @@ pub async fn check(user: Authenticated<User>, doku_cfg: Section<Doku>) -> larave
     let order_id = payment.order_id.clone();
     let transaction_status = remote.transaction.status.clone();
 
-    let next_status = doku::sync_payment_status(payment, &transaction_status, channel).await?;
+    let next_status =
+        doku::sync_payment_status(payment, &transaction_status, channel, doku_cfg.active_days()).await?;
 
     create!(PaymentEvent {
         payment_id: Some(payment_id),

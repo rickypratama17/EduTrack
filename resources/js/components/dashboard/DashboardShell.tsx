@@ -1,6 +1,7 @@
 import { Form, Link, usePage } from '@inertiajs/react';
 import { type ComponentType, type ReactNode, useState } from 'react';
 
+import { formatShortDate } from '../../lib/format';
 import type { AuthUser, SharedProps } from '../../types/dashboard';
 import {
     BookOpenIcon,
@@ -72,6 +73,8 @@ function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean;
 }
 
 function Account({ user, onNavigate }: { user: AuthUser | null; onNavigate?: () => void }) {
+    const activeSince = user?.activated_at ?? user?.created_at ?? null;
+
     return (
         <div>
             <div className="flex items-center gap-3">
@@ -83,6 +86,13 @@ function Account({ user, onNavigate }: { user: AuthUser | null; onNavigate?: () 
                     <p className="truncate text-[13px] text-[#6B7A72]">{user?.role === 'admin' ? 'Admin' : 'Guru'}</p>
                 </div>
             </div>
+
+            {(activeSince || user?.expires_at) && (
+                <div className="mt-2.5 space-y-0.5 rounded-lg bg-[#F4F7F3] px-2.5 py-1.5 text-[12px] font-medium text-[#14603F]">
+                    {activeSince && <p>Aktif sejak {formatShortDate(activeSince)}</p>}
+                    {user?.expires_at && <p>Berlaku s/d {formatShortDate(user.expires_at)}</p>}
+                </div>
+            )}
 
             <Form action="/logout" method="post" className="mt-3">
                 {({ processing }) => (

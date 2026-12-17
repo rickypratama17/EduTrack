@@ -28,6 +28,8 @@ pub struct Doku {
     pub product_name: Option<String>,
     #[env("DOKU_PRICE")]
     pub price: Option<u64>,
+    #[env("DOKU_ACTIVE_DAYS")]
+    pub active_days: Option<u64>,
 }
 
 impl Doku {
@@ -49,6 +51,10 @@ impl Doku {
 
     pub fn price(&self) -> u64 {
         self.price.filter(|&price| price > 0).unwrap_or(45_000)
+    }
+
+    pub fn active_days(&self) -> u64 {
+        self.active_days.filter(|&days| days > 0).unwrap_or(365)
     }
 }
 

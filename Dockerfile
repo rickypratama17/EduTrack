@@ -39,7 +39,8 @@ COPY resources/views ./resources/views
 RUN useradd --system --uid 10001 --home-dir /app app \
     && mkdir -p storage/app/public storage/app/r2 storage/framework/cache storage/framework/sessions \
         storage/framework/views storage/logs bootstrap/cache \
-    && chown -R app:app storage bootstrap
+    && chown -R app:app /app \
+    && chmod -R u+rwX,go+rX /app/public /app/resources
 
 USER app
 

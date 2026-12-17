@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { AuthLayout, primaryButtonClass } from '../../components/auth';
 import { StatusBanner } from '../../components/dashboard/ui';
+import { formatShortDate } from '../../lib/format';
 import type { SharedProps, UserStatus } from '../../types/dashboard';
 
 interface LatestPayment {
@@ -13,8 +14,11 @@ interface LatestPayment {
 
 interface PendingApprovalProps {
     accountStatus: UserStatus;
+    expired: boolean;
+    expiresAt: string | null;
     productName: string;
     price: number;
+    activeDays: number;
     paymentConfigured: boolean;
     latestPayment: LatestPayment | null;
 }
@@ -34,8 +38,11 @@ function formatRupiah(amount: number): string {
 
 export default function PendingApproval({
     accountStatus,
+    expired,
+    expiresAt,
     productName,
     price,
+    activeDays,
     paymentConfigured,
     latestPayment,
 }: PendingApprovalProps) {
@@ -72,12 +79,14 @@ export default function PendingApproval({
 
     return (
         <AuthLayout
-            title={rejected ? 'Pendaftaran ditolak' : 'Aktivasi akun guru'}
-            heading={rejected ? 'Pendaftaran ditolak' : 'Aktifkan akun guru Anda'}
+            title={rejected ? 'Pendaftaran ditolak' : expired ? 'Masa aktif berakhir' : 'Aktivasi akun guru'}
+            heading={rejected ? 'Pendaftaran ditolak' : expired ? 'Masa aktif akun berakhir' : 'Aktifkan akun guru Anda'}
             description={
                 rejected
                     ? 'Admin sekolah tidak menyetujui pendaftaran akun ini. Hubungi admin sekolah jika menurut Anda ini keliru.'
-                    : 'Selesaikan pembayaran sekali untuk membuka akses penuh ke dashboard, data siswa, galeri foto, kegiatan, dan penilaian.'
+                    : expired && expiresAt
+                      ? `Masa aktif akun Anda telah berakhir pada ${formatShortDate(expiresAt)}. Perpanjang untuk kembali mengakses dashboard, data siswa, galeri foto, kegiatan, dan penilaian.`
+                      : 'Selesaikan pembayaran untuk membuka akses penuh ke dashboard, data siswa, galeri foto, kegiatan, dan penilaian.'
             }
             footer={<p>Butuh bantuan atau sudah transfer manual? Hubungi admin sekolah.</p>}
         >
@@ -99,7 +108,7 @@ export default function PendingApproval({
                     <p className="mt-1 text-[16px] font-semibold text-[#17251F]">{productName}</p>
                     <p className="mt-2 text-[24px] font-bold text-[#14603F]">{formatRupiah(price)}</p>
                     <p className="mt-1 text-[13px] text-[#5D6B63]">
-                        Sekali bayar · QRIS, Virtual Account, &amp; e-Wallet via DOKU
+                        Masa aktif {activeDays} hari · QRIS, Virtual Account, &amp; e-Wallet via DOKU
                     </p>
                 </div>
             )}

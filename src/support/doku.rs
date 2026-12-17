@@ -237,11 +237,18 @@ pub fn map_status(transaction_status: &str) -> PaymentStatus {
     }
 }
 
+pub fn next_expiry(current: Option<Timestamp>, active_days: u64) -> Option<Timestamp> {
+    let now = Timestamp::now();
+    let base = current.filter(|&exp| exp > now).unwrap_or(now);
+    Timestamp::from_second(base.as_second() + (active_days as i64) * 86_400).ok()
+}
+
 /// Updates the payment status and unlocks the teacher account inside a transaction when paid.
 pub async fn sync_payment_status(
     mut payment: Payment,
     transaction_status: &str,
     channel: Option<&str>,
+    active_days: u64,
 ) -> laravel::Result<PaymentStatus> {
     let next_status = map_status(transaction_status);
 
@@ -263,13 +270,15 @@ pub async fn sync_payment_status(
 
         if next_status == PaymentStatus::Paid
             && let Some(mut user) = User::find(payment.user_id).await?
-            && user.status != UserStatus::Approved
+            && !user.has_active_access()
         {
-            let activated_at = user.activated_at.or_else(|| Some(laravel::now().timestamp()));
+            let activated_at = user.activated_at.or_else(|| Some(Timestamp::now()));
+            let expires_at = next_expiry(user.expires_at, active_days);
 
             update!(user {
                 status: UserStatus::Approved,
                 activated_at: activated_at,
+                expires_at: expires_at,
             })
             .await?;
         }

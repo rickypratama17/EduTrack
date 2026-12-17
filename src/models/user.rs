@@ -36,6 +36,7 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     pub last_login_at: Option<Timestamp>,
     pub activated_at: Option<Timestamp>,
+    pub expires_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: Option<PasswordHash>,
     #[serde(skip)]
@@ -52,13 +53,24 @@ impl User {
         self.role == Role::Admin
     }
 
+    pub fn is_expired(&self) -> bool {
+        self.expires_at.is_some_and(|expires_at| expires_at <= Timestamp::now())
+    }
+
+    pub fn has_active_access(&self) -> bool {
+        self.role == Role::User && self.status == UserStatus::Approved && !self.is_expired()
+    }
+
     /// Where the user lands after signing in: admins see the platform overview, approved
-    /// teachers use the dashboard, and everyone else waits for an admin.
+    /// teachers with an active period use the dashboard, and everyone else waits or renews.
     pub fn home(&self) -> &'static str {
-        match (self.role, self.status) {
-            (Role::Admin, _) => "/admin/dashboard",
-            (Role::User, UserStatus::Approved) => "/dashboard",
-            (Role::User, _) => "/menunggu-persetujuan",
+        if self.is_admin() {
+            return "/admin/dashboard";
+        }
+        if self.has_active_access() {
+            "/dashboard"
+        } else {
+            "/menunggu-persetujuan"
         }
     }
 }

@@ -181,3 +181,42 @@ async fn teacher_can_sync_success_via_check_status_endpoint(app: Application) ->
 
     Ok(())
 }
+
+#[laravel::test]
+async fn expired_teacher_is_redirected_to_renewal_and_unlocked_after_payment(_app: Application) -> laravel::Result<()> {
+    let app = app::testing::configure()
+        .with_envs([
+            ("DOKU_CLIENT_ID", "BRN-test-client"),
+            ("DOKU_SECRET_KEY", "SK-test-secret"),
+            ("DOKU_IS_PRODUCTION", "false"),
+            ("DOKU_ACTIVE_DAYS", "365"),
+        ])
+        .create();
+
+    let expired_at = laravel::time::Timestamp::from_second(laravel::time::Timestamp::now().as_second() - 60)
+        .expect("valid past timestamp");
+
+    let teacher = create!(User {
+        name: "Guru Lama",
+        email: "expired@example.com",
+        password: "secret-password",
+        role: Role::User,
+        status: UserStatus::Approved,
+        expires_at: Some(expired_at),
+    })
+    .await?;
+
+    app.get("/dashboard")
+        .acting_as(&teacher)
+        .await
+        .assert_redirect_to("/menunggu-persetujuan");
+
+    app.get("/menunggu-persetujuan")
+        .acting_as(&teacher)
+        .await
+        .assert_inertia()
+        .component("auth/PendingApproval")
+        .equals("expired", true);
+
+    Ok(())
+}

@@ -8,6 +8,8 @@ export interface AdminUserRow {
     status: UserStatus;
     viaGoogle: boolean;
     registeredAt: string;
+    activatedAt: string | null;
+    expiresAt: string | null;
 }
 
 export interface AdminUsersIndexProps {

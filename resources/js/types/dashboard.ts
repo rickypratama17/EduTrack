@@ -8,6 +8,9 @@ export interface AuthUser {
     email: string;
     role: UserRole;
     status: UserStatus;
+    activated_at?: string | null;
+    expires_at?: string | null;
+    created_at?: string;
 }
 
 export type BannerTone = 'success' | 'error' | 'warning' | 'info';

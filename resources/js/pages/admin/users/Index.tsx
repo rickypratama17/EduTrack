@@ -4,6 +4,7 @@ import { useState } from 'react';
 import AdminShell from '../../../components/admin/AdminShell';
 import { Avatar } from '../../../components/dashboard/Avatar';
 import { StatusBanner } from '../../../components/dashboard/ui';
+import { formatShortDate } from '../../../lib/format';
 import type { AdminUserRow, AdminUsersIndexProps } from '../../../types/admin';
 import type { SharedProps, UserStatus } from '../../../types/dashboard';
 
@@ -98,7 +99,9 @@ function UserItem({ user }: { user: AdminUserRow }) {
                 <div className="min-w-0">
                     <p className="truncate text-[16px] font-semibold text-[#17251F]">{user.name}</p>
                     <p className="truncate text-[14px] text-[#5D6B63]">
-                        {user.email} · {isAdmin ? 'Admin' : 'Guru'} · Daftar {formatDate(user.registeredAt)}
+                        {user.email} · {isAdmin ? 'Admin' : 'Guru'} · Daftar {formatShortDate(user.registeredAt)}
+                        {user.activatedAt && ` · Aktif sejak ${formatShortDate(user.activatedAt)}`}
+                        {user.expiresAt && ` · Berlaku s/d ${formatShortDate(user.expiresAt)}`}
                         {user.viaGoogle && ' · via Google'}
                     </p>
                 </div>
@@ -165,12 +168,4 @@ function DecisionButton({
             )}
         </Form>
     );
-}
-
-function formatDate(value: string) {
-    const date = new Date(value);
-
-    return Number.isNaN(date.getTime())
-        ? value
-        : new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
 }

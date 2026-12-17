@@ -68,7 +68,7 @@ pub async fn notify(doku_cfg: Section<Doku>, request: Request) -> laravel::Resul
 
     if let Some(payment) = payment {
         let channel = payload.channel.as_ref().and_then(|ch| ch.id.as_deref());
-        doku::sync_payment_status(payment, &transaction_status, channel).await?;
+        doku::sync_payment_status(payment, &transaction_status, channel, doku_cfg.active_days()).await?;
     }
 
     create!(PaymentEvent {
